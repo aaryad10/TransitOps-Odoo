@@ -27,43 +27,38 @@ npm run dev         # starts on http://localhost:4000
 
 ## Endpoints
 
-All routes under `/api/*` require `Authorization: Bearer <token>` except `POST /api/auth/login`.
-Response shape is always `{ success, data }` or `{ success, error }`, matching the frozen
-Section 2 contract exactly — Person B can build against this without changes.
+All routes under `/api/*` require `Authorization: Bearer <token>` except
+`POST /api/auth/login` and `GET /api/health`.
+Response shape is always `{ success, data }` or `{ success, error }`.
 
-See Section 2 of `Work_split.pdf` for the full endpoint list; all of it is implemented:
 - `/api/auth/login`
+- `/api/health` — public, no auth required
 - `/api/vehicles` (GET/POST/PATCH) — fleet_manager only for writes
+  - `POST /api/vehicles/:id/retire` — fleet_manager only. Blocked if the vehicle is On Trip or already Retired.
+  - `POST /api/vehicles/:id/reactivate` — fleet_manager only. Only works on a Retired vehicle.
 - `/api/drivers` (GET/POST/PATCH) — fleet_manager/safety_officer for writes, includes computed `license_valid`
-- `/api/trips` (create/dispatch/complete/cancel) — full validation chain from Step A4
-- `/api/maintenance` (create/close) — auto flips vehicle to "In Shop"/"Available"
+- `/api/trips` (create/dispatch/complete/cancel) — full validation chain (capacity, availability, suspension, license expiry, race-condition re-check on dispatch)
+- `/api/maintenance` (create/close) — fleet_manager only.
+  - Create only succeeds if the vehicle is currently **Available** (prevents an On Trip vehicle from being pulled into the shop mid-trip). Flips vehicle to "In Shop".
+  - Close accepts an optional `{ cost }` body, stored on the maintenance log, and flips the vehicle back to "Available" (unless Retired).
 - `/api/fuel-logs`, `/api/expenses`
 - `/api/dashboard/kpis`
 - `/api/reports/fuel-efficiency`, `/operational-cost`, `/vehicle-roi`, `/export.csv`
 
-## What's been tested (Step A4.6 + A7)
+## Fixes applied in this revision
 
-Ran the full Section 3 demo script end-to-end via curl, plus explicit judge-style
-edge cases:
-- Cargo weight over capacity → rejected
-- Vehicle/driver not Available → rejected
-- Suspended driver → rejected
-- Expired license → rejected
-- Non-fleet_manager creating a vehicle → 403
-- Duplicate registration_number → 409
-- Dispatch → vehicle & driver flip to "On Trip" (single DB transaction)
-- Complete → both flip back to "Available", odometer updates
-- Cancel (from Dispatched) → both flip back to "Available"
-- Maintenance create → vehicle flips to "In Shop", excluded from `?status=Available`
-- Maintenance close → vehicle flips back to "Available" (unless Retired)
-- Reports (fuel efficiency, operational cost, ROI) compute correctly from seeded + demo data
-- CSV export returns a valid downloadable CSV
+- **`/api/health` is now public** — it used to sit behind the auth middleware, which defeats the point of a health check.
+- **Vehicles can now actually be Retired/Reactivated.** The old PATCH route explicitly blocked `status` from ever being changed, so "Retired" (a status listed in the spec) was unreachable through the API.
+- **Maintenance can no longer be created for a vehicle that's On Trip.** Previously this silently forced the vehicle to "In Shop" while it was still mid-trip, leaving the vehicle in two contradictory states at once. Now blocked with a clear 400.
+- **Maintenance cost is now tracked on the maintenance log itself** (`maintenance_logs.cost`, set on close) instead of requiring a separate, easy-to-forget manual entry in the `expenses` table. `operational-cost` and `vehicle-roi` reports now sum from `maintenance_logs` directly, so "Automatically compute total operational cost (Fuel + Maintenance)" actually happens automatically.
+- **Report field names now match what the frontend charts read.** `fuel-efficiency` used to return `fuel_efficiency_km_per_liter`; the frontend chart looked for `efficiency_km_per_liter`. `vehicle-roi` used to return `roi`; the frontend looked for `roi_pct`. Both charts silently rendered empty/zero bars against the real backend before this fix — renamed fields to match (and `roi_pct` is now an actual percentage, matching the mock's convention).
+- `db/migrate.js` now patches `maintenance_logs.cost` onto an existing database via `ALTER TABLE` if it's missing, so re-running migrate on an older db doesn't require a manual drop.
 
-Note on ROI: no `revenue` field exists yet, so revenue is computed as
-`planned_distance × REVENUE_RATE_PER_KM` (constant = 50, in `routes/reports.js`).
-Flag to Person B whether this should be shown/labeled as an estimate on the Reports UI.
+Note on ROI: no `revenue` field exists in the schema, so revenue is computed as
+`planned_distance × REVENUE_RATE_PER_KM` (constant = 50, in `routes/reports.js`) —
+this is a placeholder estimate, not a real revenue figure.
 
-## Notes for Person B (frontend)
+## Notes for the frontend
 - JWT payload is `{ id, role }` — decode client-side if you need the role for UI gating, or just store it from the login response's `user.role`.
 - `GET /api/vehicles?status=Available` / `GET /api/drivers?status=Available` are what you want for the Trip creation dropdowns — already excludes In Shop/Retired vehicles and Suspended/On Trip drivers.
-- Trip validation errors return `{ success:false, error: "<message>" }` with a 400/404/409 — surface `error` directly per Step B4.2.
+- Trip validation errors return `{ success:false, error: "<message>" }` with a 400/404/409 — surface `error` directly.

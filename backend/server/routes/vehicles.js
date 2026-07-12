@@ -87,4 +87,29 @@ router.patch('/:id', requireRole('fleet_manager'), (req, res) => {
   return ok(res, updated);
 });
 
+// POST /api/vehicles/:id/retire  (fleet_manager only)
+// Explicit lifecycle action instead of a raw status PATCH, so a vehicle
+// can never be retired mid-trip by accident.
+router.post('/:id/retire', requireRole('fleet_manager'), (req, res) => {
+  const vehicle = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(req.params.id);
+  if (!vehicle) return fail(res, 'Vehicle not found', 404);
+  if (vehicle.status === 'Retired') return fail(res, 'Vehicle is already Retired', 400);
+  if (vehicle.status === 'On Trip') return fail(res, 'Cannot retire a vehicle that is On Trip', 400);
+
+  db.prepare("UPDATE vehicles SET status = 'Retired' WHERE id = ?").run(vehicle.id);
+  const updated = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vehicle.id);
+  return ok(res, updated);
+});
+
+// POST /api/vehicles/:id/reactivate  (fleet_manager only)
+router.post('/:id/reactivate', requireRole('fleet_manager'), (req, res) => {
+  const vehicle = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(req.params.id);
+  if (!vehicle) return fail(res, 'Vehicle not found', 404);
+  if (vehicle.status !== 'Retired') return fail(res, 'Only Retired vehicles can be reactivated', 400);
+
+  db.prepare("UPDATE vehicles SET status = 'Available' WHERE id = ?").run(vehicle.id);
+  const updated = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(vehicle.id);
+  return ok(res, updated);
+});
+
 module.exports = router;

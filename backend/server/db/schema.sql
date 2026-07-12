@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS maintenance_logs (
   vehicle_id INTEGER NOT NULL REFERENCES vehicles(id),
   description TEXT,
   status TEXT NOT NULL DEFAULT 'Active' CHECK (status IN ('Active','Closed')),
+  cost REAL NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   closed_at TEXT
 );

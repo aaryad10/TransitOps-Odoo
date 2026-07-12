@@ -20,6 +20,7 @@ app.use(express.json());
 
 // Public
 app.use('/api/auth', authRoutes);
+app.get('/api/health', (req, res) => res.json({ success: true, data: 'ok' }));
 
 // Everything else requires a valid JWT
 app.use('/api', requireAuth);
@@ -32,8 +33,6 @@ app.use('/api/fuel-logs', fuelLogRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/reports', reportRoutes);
-
-app.get('/api/health', (req, res) => res.json({ success: true, data: 'ok' }));
 
 // 404
 app.use((req, res) => {
