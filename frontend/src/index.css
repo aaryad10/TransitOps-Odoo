@@ -1,0 +1,19 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #f9fafb;
+  color: #101828;
+}
+
+table th, table td {
+  padding: 0.5rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+button {
+  font-family: inherit;
+}
