@@ -58,7 +58,7 @@ let trips: Trip[] = [
 ];
 
 let maintenanceLogs: MaintenanceLog[] = [
-  { id: 1, vehicle_id: 3, description: "Brake pad replacement", status: "Active", created_at: new Date().toISOString(), closed_at: null },
+  { id: 1, vehicle_id: 3, description: "Brake pad replacement", status: "Active", cost: 0, created_at: new Date().toISOString(), closed_at: null },
 ];
 
 let fuelLogs: FuelLog[] = [
@@ -157,6 +157,23 @@ export function patchVehicle(id: number, body: Partial<Vehicle>) {
     }
   }
   const updated = { ...v, ...body, id: v.id };
+  vehicles = vehicles.map((o) => (o.id === id ? updated : o));
+  return ok(updated);
+}
+
+export function retireVehicle(id: number) {
+  const v = findVehicle(id);
+  if (v.status === "Retired") throw new MockApiError(400, "Vehicle is already Retired");
+  if (v.status === "On Trip") throw new MockApiError(400, "Cannot retire a vehicle that is On Trip");
+  const updated: Vehicle = { ...v, status: "Retired" };
+  vehicles = vehicles.map((o) => (o.id === id ? updated : o));
+  return ok(updated);
+}
+
+export function reactivateVehicle(id: number) {
+  const v = findVehicle(id);
+  if (v.status !== "Retired") throw new MockApiError(400, "Only Retired vehicles can be reactivated");
+  const updated: Vehicle = { ...v, status: "Available" };
   vehicles = vehicles.map((o) => (o.id === id ? updated : o));
   return ok(updated);
 }
@@ -288,11 +305,15 @@ export function getMaintenance(params: { vehicle_id?: number; status?: string })
 
 export function createMaintenance(body: { vehicle_id: number; description: string }) {
   const vehicle = findVehicle(Number(body.vehicle_id));
+  if (vehicle.status !== "Available") {
+    throw new MockApiError(400, `Vehicle must be Available to start maintenance (current status: ${vehicle.status})`);
+  }
   const log: MaintenanceLog = {
     id: nextIds.maintenance++,
     vehicle_id: vehicle.id,
     description: body.description,
     status: "Active",
+    cost: 0,
     created_at: new Date().toISOString(),
     closed_at: null,
   };
@@ -301,10 +322,12 @@ export function createMaintenance(body: { vehicle_id: number; description: strin
   return ok(log);
 }
 
-export function closeMaintenance(id: number) {
+export function closeMaintenance(id: number, cost?: number) {
   const log = maintenanceLogs.find((m) => m.id === id);
   if (!log) throw new MockApiError(404, "Maintenance log not found");
-  const updated = { ...log, status: "Closed" as const, closed_at: new Date().toISOString() };
+  if (log.status !== "Active") throw new MockApiError(400, "Only Active maintenance logs can be closed");
+  const finalCost = cost != null && !Number.isNaN(cost) ? cost : log.cost;
+  const updated = { ...log, status: "Closed" as const, cost: finalCost, closed_at: new Date().toISOString() };
   maintenanceLogs = maintenanceLogs.map((m) => (m.id === id ? updated : m));
   vehicles = vehicles.map((v) => {
     if (v.id !== log.vehicle_id) return v;
@@ -393,11 +416,17 @@ export function reportFuelEfficiency(vehicleId?: number) {
   return ok(rows);
 }
 
+function maintenanceCostFor(vehicleId: number): number {
+  return maintenanceLogs
+    .filter((m) => m.vehicle_id === vehicleId && m.status === "Closed")
+    .reduce((s, m) => s + (m.cost || 0), 0);
+}
+
 export function reportOperationalCost(vehicleId?: number) {
   const targetVehicles = vehicleId ? vehicles.filter((v) => v.id === vehicleId) : vehicles;
   const rows = targetVehicles.map((v) => {
     const fuelCost = fuelLogs.filter((f) => f.vehicle_id === v.id).reduce((s, f) => s + f.cost, 0);
-    const maintenanceCost = expenses.filter((e) => e.vehicle_id === v.id && e.type === "maintenance").reduce((s, e) => s + e.amount, 0);
+    const maintenanceCost = maintenanceCostFor(v.id);
     return {
       vehicle_id: v.id,
       registration_number: v.registration_number,
@@ -416,7 +445,7 @@ export function reportVehicleRoi(vehicleId?: number) {
     const distance = completed.reduce((s, t) => s + (t.planned_distance || 0), 0);
     const revenue = distance * REVENUE_RATE_PER_KM;
     const fuelCost = fuelLogs.filter((f) => f.vehicle_id === v.id).reduce((s, f) => s + f.cost, 0);
-    const maintenanceCost = expenses.filter((e) => e.vehicle_id === v.id && e.type === "maintenance").reduce((s, e) => s + e.amount, 0);
+    const maintenanceCost = maintenanceCostFor(v.id);
     const roi = v.acquisition_cost > 0 ? (revenue - (fuelCost + maintenanceCost)) / v.acquisition_cost : 0;
     return {
       vehicle_id: v.id,

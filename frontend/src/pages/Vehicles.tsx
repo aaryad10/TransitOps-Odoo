@@ -79,6 +79,26 @@ export default function Vehicles() {
     }
   }
 
+  async function handleRetire(id: number) {
+    setError(null);
+    try {
+      await api.post(`/vehicles/${id}/retire`);
+      load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  }
+
+  async function handleReactivate(id: number) {
+    setError(null);
+    try {
+      await api.post(`/vehicles/${id}/reactivate`);
+      load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  }
+
   const distinctTypes = Array.from(new Set(vehicles.map((v) => v.type))).filter(Boolean);
   const distinctRegions = Array.from(new Set(vehicles.map((v) => v.region))).filter(Boolean);
 
@@ -164,7 +184,20 @@ export default function Vehicles() {
                       <button onClick={() => setEditingId(null)}>Cancel</button>
                     </>
                   ) : (
-                    <button onClick={() => startEdit(v)}>Edit</button>
+                    <>
+                      <button onClick={() => startEdit(v)}>Edit</button>{" "}
+                      {v.status === "Retired" ? (
+                        <button onClick={() => handleReactivate(v.id)}>Reactivate</button>
+                      ) : (
+                        <button
+                          onClick={() => handleRetire(v.id)}
+                          disabled={v.status === "On Trip"}
+                          title={v.status === "On Trip" ? "Cannot retire a vehicle that is On Trip" : undefined}
+                        >
+                          Retire
+                        </button>
+                      )}
+                    </>
                   )}
                 </td>
               )}

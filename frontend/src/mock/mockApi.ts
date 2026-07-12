@@ -84,6 +84,14 @@ export async function mockRequest<T = unknown>(
         return delay({ data: db.patchVehicle(id, data) as unknown as T });
       }
     }
+    if (/^\/vehicles\/\d+\/retire$/.test(path) && m === "post") {
+      const id = idFromPath(path, "/vehicles")!;
+      return delay({ data: db.retireVehicle(id) as unknown as T });
+    }
+    if (/^\/vehicles\/\d+\/reactivate$/.test(path) && m === "post") {
+      const id = idFromPath(path, "/vehicles")!;
+      return delay({ data: db.reactivateVehicle(id) as unknown as T });
+    }
 
     if (path === "/drivers" && m === "get") {
       return delay({ data: db.getDrivers(params as any) as unknown as T });
@@ -125,7 +133,8 @@ export async function mockRequest<T = unknown>(
     }
     if (/^\/maintenance\/\d+\/close$/.test(path) && m === "post") {
       const id = idFromPath(path, "/maintenance")!;
-      return delay({ data: db.closeMaintenance(id) as unknown as T });
+      const cost = data.cost != null ? Number(data.cost) : undefined;
+      return delay({ data: db.closeMaintenance(id, cost) as unknown as T });
     }
 
     if (path === "/fuel-logs" && m === "get") {

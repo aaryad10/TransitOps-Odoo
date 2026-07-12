@@ -57,6 +57,7 @@ export interface MaintenanceLog {
   vehicle_id: number;
   description: string;
   status: MaintenanceStatus;
+  cost: number;
   created_at: string;
   closed_at: string | null;
 }
